@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TELEMETRY NETWORK // console</title>
+<style>
+  :root{
+    --bg:#0B0E14;
+    --panel:#10141C;
+    --panel-line:#1E2430;
+    --grid-line:#171C26;
+    --text-hi:#E6E9F0;
+    --text-mid:#8B93A7;
+    --text-dim:#4B5266;
+    --signal:#4ADE80;
+    --signal-dim:#1F5C3C;
+    --warn:#FBBF24;
+    --crit:#F87171;
+    --rf:#38BDF8;
+    --rf-dim:#164A63;
+    --map-fill:#161C27;
+    --map-stroke:#2A3242;
+    --mono: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans: 'IBM Plex Sans', 'Inter', -apple-system, sans-serif;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{
+    background:var(--bg);
+    color:var(--text-hi);
+    font-family:var(--sans);
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+  }
+  body{
+    background-image:
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size:28px 28px;
+    padding:20px;
+  }
+  .wrap{ max-width:1280px; margin:0 auto; }
+
+  .topbar{
+    display:flex; align-items:center; justify-content:space-between;
+    flex-wrap:wrap; gap:12px;
+    border:1px solid var(--panel-line);
+    background:var(--panel);
+    padding:14px 18px;
+    margin-bottom:16px;
+  }
+  .node-id{ display:flex; align-items:center; gap:10px; }
+  .node-id .dot{
+    width:9px; height:9px; border-radius:50%;
+    background:var(--signal);
+    box-shadow:0 0 8px var(--signal);
+    animation:pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse{ 0%,100%{opacity:1;} 50%{opacity:.35;} }
+  .node-id h1{
+    font-family:var(--mono); font-size:14px; letter-spacing:.12em;
+    text-transform:uppercase; color:var(--text-hi); font-weight:600;
+  }
+  .node-id .sub{ font-family:var(--mono); font-size:11px; color:var(--text-dim); letter-spacing:.05em; }
+  .meta-row{ display:flex; gap:22px; flex-wrap:wrap; }
+  .meta-item{ font-family:var(--mono); font-size:11px; color:var(--text-mid); }
+  .meta-item b{ color:var(--text-hi); font-weight:500; }
+  .meta-item .lbl{ color:var(--text-dim); text-transform:uppercase; letter-spacing:.08em; margin-right:6px; }
+
+  .main-grid{
+    display:grid;
+    grid-template-columns:1.35fr 1fr;
+    gap:14px;
+    margin-bottom:14px;
+    align-items:start;
+  }
+  @media(max-width:940px){ .main-grid{ grid-template-columns:1fr; } }
+
+  .map-panel{
+    border:1px solid var(--panel-line);
+    background:var(--panel);
+    padding:18px 20px 14px;
+    position:relative;
+    overflow:hidden;
+  }
+  .map-panel::before{
+    content:''; position:absolute; top:0; left:0; right:0; height:2px; background:var(--rf); opacity:.7;
+  }
+  .panel-head{ display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px; flex-wrap:wrap; gap:8px; }
+  .panel-title{ font-family:var(--mono); font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--text-mid); }
+  .panel-note{ font-family:var(--mono); font-size:10px; color:var(--text-dim); }
+
+  .map-stage{ position:relative; width:100%; }
+  .map-stage svg{ width:100%; height:auto; display:block; }
+
+  .india-mainland{ fill:var(--map-fill); stroke:var(--map-stroke); stroke-width:1.1; }
+  .india-island{ fill:var(--map-fill); stroke:var(--map-stroke); stroke-width:1; }
+
+  .node-marker{ cursor:pointer; }
+  .node-marker .ring{
+    fill:none; stroke:var(--signal); stroke-width:1.4; opacity:0;
+    transform-origin:center; transform-box:fill-box;
+  }
+  .node-marker.online .ring{ opacity:.55; animation:ring-pulse 2.6s ease-out infinite; }
+  .node-marker.warn .ring{ stroke:var(--warn); }
+  .node-marker.crit .ring{ stroke:var(--crit); }
+  @keyframes ring-pulse{
+    0%{ transform:scale(0.5); opacity:.6; }
+    100%{ transform:scale(2.6); opacity:0; }
+  }
+  .node-marker .core{ fill:var(--signal); stroke:var(--bg); stroke-width:1.5; transition:r .15s ease; }
+  .node-marker.warn .core{ fill:var(--warn); }
+  .node-marker.crit .core{ fill:var(--crit); }
+  .node-marker.offline .core{ fill:var(--text-dim); }
+  .node-marker:hover .core, .node-marker.active .core{ r:7; }
+  .node-marker .label{
+    font-family:var(--mono); font-size:9.5px; fill:var(--text-mid);
+    letter-spacing:.02em; pointer-events:none; opacity:0; transition:opacity .12s ease;
+  }
+  .node-marker:hover .label, .node-marker.active .label{ opacity:1; fill:var(--text-hi); }
+
+  .map-tooltip{
+    position:absolute; pointer-events:none;
+    background:#0D1119; border:1px solid var(--panel-line);
+    padding:10px 12px; min-width:168px;
+    font-family:var(--mono);
+    box-shadow:0 8px 24px rgba(0,0,0,.5);
+    opacity:0; transform:translate(-50%, calc(-100% - 14px));
+    transition:opacity .1s ease;
+    z-index:20;
+  }
+  .map-tooltip.show{ opacity:1; }
+  .map-tooltip::after{
+    content:''; position:absolute; bottom:-5px; left:50%; transform:translateX(-50%);
+    width:9px; height:9px; background:#0D1119; border-right:1px solid var(--panel-line);
+    border-bottom:1px solid var(--panel-line); rotate:45deg;
+  }
+  .tt-title{ font-size:11px; letter-spacing:.06em; color:var(--text-hi); text-transform:uppercase; margin-bottom:6px; display:flex; justify-content:space-between; gap:10px; }
+  .tt-status{ font-size:9px; padding:1px 5px; border:1px solid var(--signal-dim); color:var(--signal); }
+  .tt-status.offline{ color:var(--crit); border-color:#5c2323; }
+  .tt-row{ display:flex; justify-content:space-between; font-size:11px; color:var(--text-mid); padding:2px 0; }
+  .tt-row b{ color:var(--text-hi); font-weight:500; }
+
+  .map-legend{ display:flex; gap:16px; flex-wrap:wrap; margin-top:10px; font-family:var(--mono); font-size:10px; color:var(--text-dim); }
+  .map-legend span{ display:inline-flex; align-items:center; gap:6px; }
+  .swatch{ width:8px; height:8px; border-radius:50%; display:inline-block; }
+
+  .add-btn{
+    font-family:var(--mono); font-size:10.5px; letter-spacing:.04em;
+    background:transparent; color:var(--rf); border:1px solid var(--rf-dim);
+    padding:5px 10px; cursor:pointer; text-transform:uppercase;
+  }
+  .add-btn:hover{ background:var(--rf-dim); color:var(--text-hi); }
+
+  .add-form{
+    display:none; border:1px solid var(--panel-line); background:#0D1119;
+    padding:14px 16px; margin-top:10px;
+  }
+  .add-form.open{ display:block; }
+  .add-form-row{ display:flex; gap:10px; margin-bottom:10px; flex-wrap:wrap; }
+  .add-form-field{ flex:1; min-width:110px; }
+  .add-form-field label{
+    display:block; font-family:var(--mono); font-size:9.5px; color:var(--text-dim);
+    text-transform:uppercase; letter-spacing:.06em; margin-bottom:4px;
+  }
+  .add-form-field input{
+    width:100%; background:var(--bg); border:1px solid var(--panel-line);
+    color:var(--text-hi); font-family:var(--mono); font-size:12px; padding:7px 9px;
+  }
+  .add-form-field input:focus{ outline:none; border-color:var(--rf); }
+  .add-form-actions{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .add-form-msg{ font-family:var(--mono); font-size:10.5px; color:var(--text-dim); }
+  .add-form-msg.err{ color:var(--crit); }
+  .add-form-msg.ok{ color:var(--signal); }
+  .btn-primary{
+    font-family:var(--mono); font-size:11px; letter-spacing:.04em;
+    background:var(--rf); color:#04121a; border:none; padding:8px 14px;
+    cursor:pointer; text-transform:uppercase; font-weight:600;
+  }
+  .btn-primary:hover{ opacity:.88; }
+  .btn-ghost{
+    font-family:var(--mono); font-size:11px; background:transparent;
+    color:var(--text-mid); border:1px solid var(--panel-line); padding:8px 12px; cursor:pointer;
+  }
+  .add-form-hint{ font-family:var(--mono); font-size:9.5px; color:var(--text-dim); margin-top:2px; }
+
+  .detail-rail{ display:flex; flex-direction:column; gap:14px; }
+  .card{
+    border:1px solid var(--panel-line);
+    background:var(--panel);
+    padding:16px 18px 14px;
+    position:relative;
+    overflow:hidden;
+  }
+  .card::before{
+    content:'';
+    position:absolute; top:0; left:0; right:0; height:2px;
+    background:var(--accent, var(--signal));
+    opacity:.7;
+  }
+  .card-head{ display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px; }
+  .card-label{ font-family:var(--mono); font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--text-mid); }
+  .card-status{
+    font-family:var(--mono); font-size:10px; letter-spacing:.05em;
+    color:var(--accent, var(--signal)); text-transform:uppercase;
+    border:1px solid var(--accent, var(--signal-dim));
+    padding:2px 7px; opacity:.85;
+  }
+  .selected-node{ font-family:var(--mono); font-size:12px; color:var(--text-hi); margin-bottom:2px; }
+  .selected-node .hint{ color:var(--text-dim); font-weight:400; }
+
+  .metric-row{ display:flex; gap:10px; margin-top:10px; }
+  .metric{ flex:1; border:1px solid var(--panel-line); padding:10px 12px; }
+  .metric .m-label{ font-family:var(--mono); font-size:9.5px; color:var(--text-dim); text-transform:uppercase; letter-spacing:.06em; margin-bottom:4px; }
+  .metric .m-value{ font-family:var(--mono); font-size:24px; font-weight:600; color:var(--text-hi); }
+  .metric .m-value .unit{ font-size:12px; color:var(--text-mid); font-weight:400; margin-left:2px; }
+  .metric.temp{ --accent:var(--warn); }
+  .metric.hum{ --accent:var(--signal); }
+  .metric.rf{ --accent:var(--rf); }
+  .metric{ border-top:2px solid var(--accent, var(--panel-line)); }
+
+  .spark{ width:100%; height:44px; display:block; margin-top:10px; }
+
+  .rf-panel{ }
+  .rf-title{ font-family:var(--mono); font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--text-mid); margin-bottom:8px; }
+  .rf-chart{ width:100%; height:110px; display:block; }
+  .rf-axis{ display:flex; justify-content:space-between; font-family:var(--mono); font-size:9px; color:var(--text-dim); margin-top:4px; }
+
+  .node-list{ display:flex; flex-direction:column; gap:6px; max-height:210px; overflow-y:auto; margin-top:2px; }
+  .node-row{
+    display:flex; align-items:center; justify-content:space-between;
+    font-family:var(--mono); font-size:11px; color:var(--text-mid);
+    padding:6px 8px; border:1px solid var(--panel-line); cursor:pointer;
+  }
+  .node-row:hover, .node-row.active{ border-color:var(--rf); color:var(--text-hi); }
+  .node-row .dotstat{ width:6px; height:6px; border-radius:50%; background:var(--signal); margin-right:8px; display:inline-block; }
+  .node-row .nm{ display:flex; align-items:center; }
+  .node-row .vals{ color:var(--text-dim); }
+
+  .footer{
+    display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;
+    font-family:var(--mono); font-size:10px; color:var(--text-dim);
+    letter-spacing:.05em; padding:8px 4px;
+  }
+  .footer .link-note{ color:var(--text-mid); }
+
+  ::selection{ background:var(--signal-dim); }
+  ::-webkit-scrollbar{ width:6px; }
+  ::-webkit-scrollbar-thumb{ background:var(--panel-line); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="node-id">
+      <span class="dot"></span>
+      <div>
+        <h1>TELEMETRY&nbsp;NETWORK&nbsp;// console</h1>
+        <div class="sub">multi-node · secure MQTT relay</div>
+      </div>
+    </div>
+    <div class="meta-row">
+      <div class="meta-item"><span class="lbl">nodes online</span><b id="nodesOnline">--/--</b></div>
+      <div class="meta-item"><span class="lbl">mqtt</span><b id="mqttState">--</b></div>
+      <div class="meta-item"><span class="lbl">last sync</span><b id="lastUpdate">--</b></div>
+    </div>
+  </div>
+
+  <div class="main-grid">
+
+    <div class="map-panel">
+      <div class="panel-head">
+        <span class="panel-title">Node Locations — India</span>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span class="panel-note" id="clickHint">hover or tap a marker</span>
+          <button id="addLocBtn" class="add-btn">+ Add my location</button>
+        </div>
+      </div>
+      <div class="map-stage" id="mapStage">
+        <svg viewBox="0 0 520 600" preserveAspectRatio="xMidYMid meet" id="mapSvg">
+          <path class="india-mainland" d="M 127.7,404.4 L 121.0,386.6 L 118.7,385.5 L 116.4,381.1 L 114.8,376.2 L 115.7,374.9 L 112.9,373.9 L 110.0,367.1 L 108.7,366.6 L 106.4,359.6 L 104.3,343.9 L 99.9,330.7 L 100.8,328.5 L 98.9,327.0 L 99.3,323.9 L 97.1,317.9 L 97.7,315.6 L 94.7,302.7 L 98.8,290.6 L 96.2,282.6 L 94.1,282.0 L 93.7,278.4 L 96.0,275.8 L 93.9,274.1 L 95.4,273.0 L 92.8,271.6 L 94.1,270.3 L 92.3,268.1 L 93.2,264.2 L 96.3,264.4 L 99.5,262.4 L 92.4,261.9 L 91.5,263.0 L 90.1,262.0 L 87.3,269.0 L 87.1,271.3 L 89.0,273.4 L 85.8,280.3 L 74.7,285.8 L 64.7,288.7 L 58.5,286.1 L 52.6,281.7 L 33.7,262.1 L 34.8,260.0 L 37.4,261.5 L 37.7,263.7 L 53.2,258.1 L 62.9,247.7 L 56.3,247.3 L 52.5,252.1 L 45.4,254.2 L 41.6,253.9 L 36.9,252.9 L 28.7,248.0 L 25.2,242.8 L 20.0,239.7 L 23.9,235.0 L 30.7,234.9 L 30.9,229.6 L 32.3,230.5 L 33.9,229.5 L 34.8,230.8 L 44.5,229.6 L 46.8,231.6 L 51.6,231.6 L 52.9,229.6 L 60.5,227.5 L 60.5,230.3 L 62.1,230.8 L 68.3,228.6 L 69.2,227.3 L 67.5,227.1 L 67.3,224.6 L 69.4,223.3 L 65.7,215.6 L 62.0,211.5 L 62.2,206.9 L 55.6,206.3 L 52.8,202.6 L 54.0,192.6 L 47.7,191.8 L 43.1,189.4 L 44.4,182.2 L 51.6,176.0 L 53.3,172.0 L 57.2,168.6 L 60.8,168.7 L 63.6,173.4 L 66.0,173.6 L 70.9,171.5 L 82.0,170.2 L 82.8,166.8 L 87.3,162.4 L 90.6,156.0 L 99.4,152.0 L 105.0,143.1 L 106.9,136.9 L 113.5,134.9 L 116.2,132.9 L 114.8,130.1 L 116.1,128.1 L 122.7,121.4 L 128.3,118.5 L 125.1,117.5 L 125.8,113.7 L 127.4,112.1 L 125.0,107.5 L 126.1,105.9 L 131.7,102.5 L 136.0,102.1 L 139.3,100.2 L 138.7,97.6 L 136.5,96.4 L 132.3,95.9 L 131.3,94.7 L 127.9,95.2 L 127.5,90.3 L 123.0,90.8 L 110.6,85.4 L 111.1,83.4 L 109.6,81.2 L 110.0,72.4 L 106.7,64.3 L 107.7,61.0 L 110.5,60.8 L 112.6,57.6 L 116.1,56.7 L 119.1,52.5 L 112.3,50.5 L 111.8,48.2 L 113.2,45.4 L 107.0,44.8 L 102.6,42.3 L 102.8,40.3 L 101.8,39.6 L 95.2,40.4 L 92.7,39.0 L 93.7,33.4 L 100.2,30.2 L 102.4,26.4 L 113.6,25.9 L 114.5,24.8 L 111.6,22.7 L 117.6,24.4 L 128.3,20.0 L 131.8,22.8 L 138.7,20.4 L 140.9,24.4 L 143.2,25.2 L 145.4,28.0 L 160.1,34.7 L 162.6,36.9 L 161.4,38.4 L 162.8,40.2 L 173.0,43.3 L 173.0,45.6 L 180.7,46.4 L 181.7,44.7 L 184.6,45.2 L 185.6,43.1 L 189.2,41.2 L 198.0,39.4 L 200.9,40.4 L 202.2,38.0 L 204.9,37.7 L 205.6,39.4 L 213.0,41.2 L 215.1,40.3 L 216.8,42.9 L 219.9,44.1 L 220.5,46.4 L 216.2,58.7 L 211.4,60.2 L 211.7,62.5 L 207.0,62.7 L 208.4,65.8 L 204.5,69.9 L 199.0,69.6 L 197.1,70.9 L 200.5,76.7 L 197.3,77.4 L 198.5,81.4 L 206.1,82.6 L 204.9,85.5 L 209.0,91.1 L 206.0,94.5 L 203.9,93.5 L 198.4,97.7 L 194.8,92.5 L 188.8,94.6 L 191.1,96.5 L 190.2,98.7 L 195.1,103.4 L 193.9,106.9 L 196.2,109.7 L 194.4,110.8 L 195.3,114.6 L 196.8,115.0 L 199.9,112.2 L 201.0,112.5 L 203.9,117.4 L 208.6,120.7 L 212.9,120.1 L 219.2,123.8 L 218.6,126.5 L 225.1,128.3 L 232.2,132.6 L 221.1,140.3 L 221.8,142.7 L 219.1,145.1 L 220.3,147.5 L 217.5,150.8 L 216.2,155.1 L 220.3,158.5 L 224.2,157.5 L 235.0,163.0 L 236.8,165.6 L 246.0,171.2 L 249.0,170.1 L 255.3,174.1 L 259.5,173.7 L 259.9,177.2 L 267.4,177.8 L 269.1,179.7 L 270.8,177.4 L 274.4,177.5 L 278.4,179.7 L 277.9,178.2 L 282.3,176.7 L 285.3,178.8 L 290.9,179.7 L 292.0,181.6 L 291.2,184.4 L 300.2,187.4 L 301.3,189.3 L 307.6,187.6 L 311.2,192.3 L 314.0,190.7 L 325.3,194.6 L 330.6,192.4 L 332.5,195.0 L 346.8,195.2 L 349.3,189.0 L 346.2,183.4 L 349.6,169.8 L 356.4,167.2 L 360.1,169.0 L 360.8,171.2 L 358.8,176.0 L 359.3,178.4 L 361.3,180.0 L 358.1,182.9 L 360.5,183.4 L 360.5,185.8 L 361.4,185.3 L 364.8,188.4 L 368.8,187.6 L 376.6,190.2 L 385.9,186.8 L 390.8,189.0 L 407.0,188.3 L 410.1,186.6 L 412.8,187.7 L 413.7,187.0 L 412.4,184.2 L 412.8,178.7 L 412.1,177.2 L 406.2,177.3 L 404.6,174.8 L 405.8,172.1 L 409.0,171.9 L 409.9,173.4 L 416.1,171.1 L 416.9,172.4 L 421.1,171.8 L 423.9,169.2 L 423.2,166.8 L 431.9,163.2 L 431.2,161.7 L 433.8,158.3 L 444.0,157.1 L 449.4,150.0 L 455.8,147.1 L 459.0,149.4 L 468.5,151.9 L 469.9,149.0 L 478.9,144.9 L 481.4,148.6 L 483.9,148.3 L 479.9,151.6 L 481.5,153.4 L 484.6,151.9 L 487.4,155.8 L 482.8,160.5 L 482.6,162.5 L 488.3,161.3 L 490.2,162.9 L 493.8,163.7 L 495.3,162.9 L 499.9,165.3 L 500.0,170.3 L 498.0,170.5 L 491.6,174.9 L 492.3,177.8 L 496.5,182.9 L 494.9,183.7 L 491.6,182.1 L 490.5,179.5 L 482.5,180.4 L 477.8,182.3 L 476.6,184.4 L 474.2,185.0 L 471.0,188.3 L 469.2,188.2 L 468.1,190.2 L 464.9,190.4 L 462.1,194.2 L 463.0,199.9 L 464.1,200.4 L 461.3,203.4 L 461.7,205.9 L 455.7,210.7 L 454.1,214.5 L 456.8,217.4 L 455.0,222.0 L 450.8,226.3 L 447.2,236.9 L 441.5,235.6 L 440.4,234.3 L 436.5,235.4 L 434.5,233.0 L 432.4,234.1 L 434.8,235.6 L 434.7,247.2 L 433.2,250.7 L 431.5,249.9 L 430.3,250.7 L 429.8,255.6 L 431.5,262.7 L 430.9,264.3 L 429.1,263.9 L 427.3,266.9 L 423.4,264.7 L 423.2,266.6 L 421.7,267.0 L 420.2,255.1 L 418.0,251.9 L 417.5,246.9 L 418.5,246.4 L 416.2,238.9 L 413.8,238.8 L 412.8,240.3 L 410.8,239.5 L 410.9,243.8 L 408.7,242.4 L 408.7,249.8 L 404.9,251.4 L 403.8,247.8 L 400.7,246.3 L 398.1,241.1 L 398.0,238.6 L 399.2,238.8 L 400.4,234.5 L 405.8,232.7 L 406.2,231.4 L 407.9,232.1 L 407.7,230.4 L 410.6,232.6 L 410.6,228.9 L 415.4,226.1 L 416.7,222.3 L 415.7,219.7 L 420.3,220.0 L 418.8,217.5 L 413.2,215.0 L 403.5,215.8 L 401.3,214.2 L 386.4,215.7 L 376.4,213.2 L 377.2,202.5 L 374.6,198.8 L 373.1,197.9 L 373.3,200.6 L 368.4,201.5 L 365.2,199.3 L 364.3,195.2 L 362.4,194.3 L 361.5,197.0 L 358.7,196.2 L 352.8,191.1 L 351.7,193.5 L 354.2,194.1 L 354.7,195.6 L 349.2,199.2 L 347.9,204.4 L 353.7,207.1 L 353.6,208.3 L 356.9,210.2 L 359.6,209.4 L 360.0,212.0 L 362.5,213.5 L 361.2,215.1 L 353.4,214.7 L 352.7,218.5 L 350.8,219.8 L 350.0,218.7 L 348.6,219.4 L 349.1,220.3 L 346.7,223.1 L 348.5,226.0 L 358.4,230.2 L 358.3,235.9 L 356.2,236.7 L 355.5,239.1 L 358.8,243.5 L 357.9,247.0 L 361.7,247.4 L 360.3,251.3 L 362.2,253.4 L 361.2,254.8 L 363.8,268.0 L 360.3,268.5 L 358.8,267.0 L 355.0,269.6 L 352.7,268.9 L 350.7,271.7 L 350.5,274.5 L 348.7,268.0 L 349.9,265.5 L 347.6,262.9 L 346.3,263.2 L 349.3,265.5 L 345.5,270.0 L 340.9,272.9 L 332.3,275.3 L 329.1,277.7 L 327.5,282.1 L 329.4,287.0 L 327.7,287.2 L 326.7,287.9 L 330.3,287.4 L 330.8,288.3 L 326.4,291.2 L 326.2,294.5 L 319.5,300.3 L 302.9,306.7 L 293.2,315.1 L 292.2,314.5 L 293.2,315.2 L 282.8,327.7 L 275.2,331.5 L 266.9,340.0 L 253.1,348.2 L 252.0,350.2 L 253.8,351.6 L 253.1,356.4 L 243.2,360.5 L 237.9,360.0 L 235.9,361.0 L 233.9,366.0 L 230.5,370.2 L 228.7,370.4 L 227.8,367.8 L 226.3,367.5 L 220.3,370.1 L 217.1,375.9 L 215.8,381.8 L 218.3,388.8 L 217.5,397.7 L 220.8,410.3 L 217.4,424.4 L 212.8,430.4 L 211.2,437.3 L 212.8,444.7 L 212.8,459.3 L 205.1,458.8 L 203.1,460.2 L 202.8,463.1 L 197.1,472.7 L 199.8,475.5 L 204.2,475.3 L 203.7,476.3 L 196.6,476.1 L 188.6,478.8 L 185.1,482.3 L 184.7,488.5 L 178.9,494.1 L 175.0,495.5 L 169.7,493.8 L 158.5,482.0 L 154.8,472.4 L 153.0,460.8 L 152.2,460.9 L 142.2,436.1 L 136.4,431.1 L 130.2,417.3 L 127.7,404.4 Z"></path>
+          <path class="india-island" d="M 424.8,414.4 L 426.1,407.0 L 427.2,406.6 L 428.1,405.4 L 429.0,406.1 L 428.8,409.1 L 429.3,410.3 L 428.8,413.4 L 427.6,414.5 L 426.8,413.9 L 425.9,416.4 L 427.0,416.7 L 427.7,419.0 L 427.8,422.3 L 426.2,425.7 L 423.7,426.3 L 423.3,425.8 L 424.1,419.3 L 423.8,417.5 L 424.9,417.0 L 424.8,414.4 Z"></path>
+      <path class="india-island" d="M 422.8,439.3 L 420.9,435.8 L 420.6,432.6 L 421.7,433.6 L 422.7,427.7 L 424.3,428.3 L 423.9,429.8 L 424.7,430.4 L 423.5,431.6 L 424.8,433.0 L 424.2,436.1 L 422.7,436.9 L 424.2,437.6 L 422.8,439.3 Z"></path>
+      <path class="india-island" d="M 442.5,509.8 L 443.3,514.0 L 442.7,516.5 L 441.4,517.0 L 440.0,513.3 L 439.2,512.8 L 438.8,511.1 L 439.3,510.0 L 442.0,509.2 L 442.5,509.8 Z"></path>
+      <path class="india-island" d="M 420.6,455.4 L 419.0,454.9 L 418.1,451.1 L 420.4,449.2 L 421.5,451.1 L 421.6,452.8 L 420.6,455.4 Z"></path>
+      <path class="india-island" d="M 89.8,270.5 L 89.0,269.8 L 88.7,267.7 L 90.1,266.7 L 91.1,268.4 L 89.8,270.5 Z"></path>
+      <path class="india-island" d="M 359.0,269.4 L 359.5,272.6 L 358.5,272.8 L 357.6,271.3 L 358.0,268.8 L 359.0,269.4 Z"></path>
+      <path class="india-island" d="M 349.1,271.5 L 348.3,272.5 L 346.8,272.3 L 348.0,269.8 L 349.0,270.1 L 349.1,271.5 Z"></path>
+      <path class="india-island" d="M 424.0,427.1 L 425.2,426.0 L 426.2,426.2 L 425.9,428.6 L 424.5,428.2 L 424.0,427.1 Z"></path>
+      <path class="india-island" d="M 439.7,505.8 L 440.5,507.0 L 438.7,509.1 L 438.2,508.0 L 439.7,505.8 Z"></path>
+      <path class="india-island" d="M 421.7,441.9 L 421.5,441.0 L 422.3,439.2 L 423.2,441.4 L 421.7,441.9 Z"></path>
+      <path class="india-island" d="M 359.7,268.4 L 361.7,268.6 L 361.8,271.0 L 359.7,268.4 Z"></path>
+      <path class="india-island" d="M 425.4,478.1 L 423.8,478.3 L 423.7,476.8 L 424.9,476.5 L 425.4,478.1 Z"></path>
+          <g id="markersLayer"></g>
+        </svg>
+        <div class="map-tooltip" id="tooltip">
+          <div class="tt-title"><span id="ttName">--</span><span class="tt-status" id="ttStatus">online</span></div>
+          <div class="tt-row"><span>Temperature</span><b id="ttTemp">-- °C</b></div>
+          <div class="tt-row"><span>Humidity</span><b id="ttHum">-- %RH</b></div>
+          <div class="tt-row"><span>RF Noise Floor</span><b id="ttRf">-- dBm</b></div>
+        </div>
+      </div>
+      <div class="map-legend">
+        <span><span class="swatch" style="background:var(--signal)"></span>online / nominal</span>
+        <span><span class="swatch" style="background:var(--warn)"></span>elevated RF congestion</span>
+        <span><span class="swatch" style="background:var(--crit)"></span>critical / out of range</span>
+        <span><span class="swatch" style="background:var(--text-dim)"></span>offline</span>
+      </div>
+
+      <div class="add-form" id="addForm">
+        <div class="add-form-row">
+          <div class="add-form-field">
+            <label>Node ID</label>
+            <input type="text" id="fNodeId" placeholder="e.g. rahul-pune" maxlength="24">
+          </div>
+          <div class="add-form-field">
+            <label>Display name</label>
+            <input type="text" id="fName" placeholder="e.g. Rahul — Pune" maxlength="32">
+          </div>
+        </div>
+        <div class="add-form-row">
+          <div class="add-form-field">
+            <label>Latitude</label>
+            <input type="text" id="fLat" placeholder="18.5204" inputmode="decimal">
+          </div>
+          <div class="add-form-field">
+            <label>Longitude</label>
+            <input type="text" id="fLon" placeholder="73.8567" inputmode="decimal">
+          </div>
+        </div>
+        <div class="add-form-hint" id="clickToSetHint">tip: click anywhere on the map to fill in lat/lon for that spot</div>
+        <div class="add-form-actions" style="margin-top:10px;">
+          <button class="btn-primary" id="fSubmit">Add to map</button>
+          <button class="btn-ghost" id="fCancel">Cancel</button>
+          <span class="add-form-msg" id="fMsg"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="detail-rail">
+
+      <div class="card" id="detailCard" style="--accent:var(--signal)">
+        <div class="card-head">
+          <span class="card-label">Selected Node</span>
+          <span class="card-status" id="detailStatus">--</span>
+        </div>
+        <div class="selected-node"><b id="detailName">Hover a marker</b> <span class="hint" id="detailHint">— live readout appears here</span></div>
+
+        <div class="metric-row">
+          <div class="metric temp">
+            <div class="m-label">Temp</div>
+            <div class="m-value"><span id="dTemp">--</span><span class="unit">°C</span></div>
+          </div>
+          <div class="metric hum">
+            <div class="m-label">Humidity</div>
+            <div class="m-value"><span id="dHum">--</span><span class="unit">%RH</span></div>
+          </div>
+          <div class="metric rf">
+            <div class="m-label">RF Floor</div>
+            <div class="m-value"><span id="dRf">--</span><span class="unit">dBm</span></div>
+          </div>
+        </div>
+        <svg class="spark" id="dSpark" viewBox="0 0 300 44" preserveAspectRatio="none"></svg>
+      </div>
+
+      <div class="card rf-panel" style="--accent:var(--rf)">
+        <div class="rf-title">2.4GHz Channel Occupancy</div>
+        <svg class="rf-chart" id="rfChart" viewBox="0 0 300 110" preserveAspectRatio="none"></svg>
+        <div class="rf-axis" id="rfAxis"></div>
+      </div>
+
+      <div class="card" style="--accent:var(--text-dim)">
+        <div class="card-head">
+          <span class="card-label">All Nodes</span>
+        </div>
+        <div class="node-list" id="nodeList"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="footer">
+    <span>polling <b id="pollRate">/locations</b> every 3s</span>
+    <span class="link-note" id="modeTag">mode: connecting&hellip;</span>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  const POLL_MS = 3000;
+  const HISTORY_LEN = 30;
+  const CHANNELS = 13;
+
+  // ---- map projection constants (must match the India outline below) ----
+  const PROJ = { minLon:68.10055226476403, minLat:6.766373153037801,
+                 maxLon:97.37532336579316, maxLat:37.07695799999999,
+                 scale:16.396370729714295, pad:20 };
+  function project(lat, lon){
+    return {
+      x: PROJ.pad + (lon - PROJ.minLon) * PROJ.scale,
+      y: PROJ.pad + (PROJ.maxLat - lat) * PROJ.scale
+    };
+  }
+  function unproject(x, y){
+    return {
+      lat: PROJ.maxLat - (y - PROJ.pad) / PROJ.scale,
+      lon: PROJ.minLon + (x - PROJ.pad) / PROJ.scale
+    };
+  }
+
+  // ---- seed demo nodes shown only when no backend is reachable ----
+  const DEMO_SEED = [
+    { id:"demo-mumbai", name:"Demo — Mumbai", lat:19.0760, lon:72.8777 },
+    { id:"demo-delhi",  name:"Demo — Delhi",  lat:28.6139, lon:77.2090 },
+    { id:"demo-bengaluru", name:"Demo — Bengaluru", lat:12.9716, lon:77.5946 },
+  ];
+
+  const registry = {};   // id -> {id,name,lat,lon,x,y}
+  const history = {};    // id -> {temp:[],hum:[],rf:[]}
+  const liveData = {};   // id -> latest telemetry
+
+  let selectedId = null;
+  let hoveredId = null;
+  let backendOnline = false;
+  let pendingClick = null; // {lat,lon} from last map click, for the add-form
+
+  const el = id => document.getElementById(id);
+  const svgNS = "http://www.w3.org/2000/svg";
+  const markersLayer = el('markersLayer');
+  const mapSvg = el('mapSvg');
+  const mapStage = el('mapStage');
+
+  // ---------- marker lifecycle ----------
+  function ensureMarker(node){
+    if(registry[node.id]){
+      registry[node.id].name = node.name;
+      registry[node.id].lat = node.lat;
+      registry[node.id].lon = node.lon;
+    } else {
+      registry[node.id] = node;
+      history[node.id] = { temp:[], hum:[], rf:[] };
+    }
+    const p = project(node.lat, node.lon);
+    registry[node.id].x = p.x; registry[node.id].y = p.y;
+
+    let g = markersLayer.querySelector(`[data-id="${cssEscape(node.id)}"]`);
+    if(!g){
+      g = document.createElementNS(svgNS, 'g');
+      g.setAttribute('class', 'node-marker online');
+      g.setAttribute('data-id', node.id);
+
+      const ring = document.createElementNS(svgNS, 'circle');
+      ring.setAttribute('class', 'ring'); ring.setAttribute('r', '6');
+      const core = document.createElementNS(svgNS, 'circle');
+      core.setAttribute('class', 'core'); core.setAttribute('r', '4.5');
+      const label = document.createElementNS(svgNS, 'text');
+      label.setAttribute('class', 'label'); label.setAttribute('x', '9'); label.setAttribute('y', '3.5');
+      label.textContent = node.name;
+
+      g.appendChild(ring); g.appendChild(core); g.appendChild(label);
+      markersLayer.appendChild(g);
+
+      g.addEventListener('pointerenter', () => { hoveredId = node.id; showTooltip(node.id); renderDetail(node.id); });
+      g.addEventListener('pointermove', () => positionTooltip());
+      g.addEventListener('pointerleave', () => { hoveredId = null; hideTooltip(); renderDetail(selectedId); });
+      g.addEventListener('click', (e) => { e.stopPropagation(); selectedId = node.id; refreshMarkerStates(); renderDetail(node.id); renderNodeList(); });
+    } else {
+      g.querySelector('.label').textContent = node.name;
+    }
+    g.setAttribute('transform', `translate(${p.x},${p.y})`);
+  }
+  function cssEscape(s){ return String(s).replace(/[^a-zA-Z0-9_-]/g, m => '\\' + m); }
+
+  function refreshMarkerStates(){
+    document.querySelectorAll('.node-marker').forEach(g => {
+      g.classList.toggle('active', g.getAttribute('data-id') === selectedId);
+    });
+  }
+
+  // ---------- tooltip ----------
+  const tooltip = el('tooltip');
+  function showTooltip(id){
+    const d = liveData[id]; if(!d) return;
+    el('ttName').textContent = registry[id].name;
+    el('ttStatus').textContent = d.online === false ? 'offline' : 'online';
+    el('ttStatus').classList.toggle('offline', d.online === false);
+    el('ttTemp').textContent = d.temperature.toFixed(1) + ' °C';
+    el('ttHum').textContent = d.humidity.toFixed(1) + ' %RH';
+    el('ttRf').textContent = Math.round(d.rfNoiseFloor) + ' dBm';
+    positionTooltip();
+    tooltip.classList.add('show');
+  }
+  function positionTooltip(){
+    const node = registry[hoveredId]; if(!node) return;
+    const pt = mapSvg.createSVGPoint();
+    pt.x = node.x; pt.y = node.y;
+    const ctm = mapSvg.getScreenCTM();
+    if(!ctm) return;
+    const screenPt = pt.matrixTransform(ctm);
+    const stageBox = mapStage.getBoundingClientRect();
+    tooltip.style.left = (screenPt.x - stageBox.left) + 'px';
+    tooltip.style.top = (screenPt.y - stageBox.top) + 'px';
+  }
+  function hideTooltip(){ tooltip.classList.remove('show'); }
+
+  // ---------- charts ----------
+  function drawSpark(svgId, arr, colorVar){
+    const svg = el(svgId);
+    if(arr.length < 2){ svg.innerHTML=''; return; }
+    const w = 300, h = 44, pad = 4;
+    const min = Math.min(...arr), max = Math.max(...arr);
+    const range = (max - min) || 1;
+    const step = w / (HISTORY_LEN - 1);
+    const offset = HISTORY_LEN - arr.length;
+    let d = '';
+    arr.forEach((v,i)=>{
+      const x = (offset+i) * step;
+      const y = h - pad - ((v-min)/range) * (h - pad*2);
+      d += (i===0 ? 'M':'L') + x.toFixed(1) + ',' + y.toFixed(1) + ' ';
+    });
+    const areaD = d + `L${(offset+arr.length-1)*step},${h} L${offset*step},${h} Z`;
+    svg.innerHTML = `
+      <path d="${areaD}" fill="${colorVar}" fill-opacity="0.08" stroke="none"></path>
+      <path d="${d}" fill="none" stroke="${colorVar}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+    `;
+  }
+  function drawRfChart(bars){
+    const svg = el('rfChart');
+    const w = 300, h = 110, gap = 3;
+    const bw = (w - gap*(CHANNELS-1)) / CHANNELS;
+    let out = '';
+    bars.forEach((v,i)=>{
+      const pct = Math.max(0, Math.min(1, v/100));
+      const bh = pct * (h-6);
+      const x = i*(bw+gap), y = h - bh;
+      const color = pct > 0.66 ? 'var(--crit)' : pct > 0.4 ? 'var(--warn)' : 'var(--rf)';
+      out += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${color}" fill-opacity="0.85"></rect>`;
+    });
+    out += `<line x1="0" y1="${h}" x2="${w}" y2="${h}" stroke="var(--panel-line)" stroke-width="1"></line>`;
+    svg.innerHTML = out;
+    el('rfAxis').innerHTML = bars.map((_,i)=>`<span>${i+1}</span>`).join('');
+  }
+
+  // ---------- detail panel ----------
+  function renderDetail(id){
+    const useId = id || selectedId || hoveredId;
+    if(!useId || !liveData[useId]){
+      el('detailName').textContent = 'Hover a marker';
+      el('detailHint').textContent = '— live readout appears here';
+      el('detailStatus').textContent = '--';
+      el('dTemp').textContent = '--'; el('dHum').textContent = '--'; el('dRf').textContent = '--';
+      return;
+    }
+    const d = liveData[useId];
+    el('detailName').textContent = registry[useId].name;
+    el('detailHint').textContent = (useId === selectedId) ? '— pinned' : '— hovering';
+    el('detailStatus').textContent = d.online === false ? 'offline' : 'live';
+    el('detailStatus').style.setProperty('--accent', d.online === false ? 'var(--crit)' : 'var(--signal)');
+    el('dTemp').textContent = d.temperature.toFixed(1);
+    el('dHum').textContent = d.humidity.toFixed(1);
+    el('dRf').textContent = Math.round(d.rfNoiseFloor);
+    drawSpark('dSpark', history[useId].temp, 'var(--warn)');
+    if(d.channels) drawRfChart(d.channels);
+  }
+
+  function renderNodeList(){
+    const list = el('nodeList');
+    list.innerHTML = '';
+    Object.values(registry).forEach(n => {
+      const d = liveData[n.id]; if(!d) return;
+      const row = document.createElement('div');
+      row.className = 'node-row' + (n.id === selectedId ? ' active' : '');
+      const statusColor = d.online === false ? 'var(--text-dim)' : (d.rfNoiseFloor > -60 ? 'var(--warn)' : 'var(--signal)');
+      row.innerHTML = `
+        <span class="nm"><span class="dotstat" style="background:${statusColor}"></span>${n.name}</span>
+        <span class="vals">${d.temperature.toFixed(1)}°C · ${d.humidity.toFixed(0)}%RH</span>
+      `;
+      row.addEventListener('click', () => { selectedId = n.id; refreshMarkerStates(); renderDetail(n.id); renderNodeList(); });
+      list.appendChild(row);
+    });
+  }
+
+  function updateMarkerVisual(id){
+    const d = liveData[id];
+    const g = markersLayer.querySelector(`[data-id="${cssEscape(id)}"]`);
+    if(!g || !d) return;
+    g.classList.remove('online','warn','crit','offline');
+    if(d.online === false) g.classList.add('offline');
+    else if(d.rfNoiseFloor > -55) g.classList.add('crit');
+    else if(d.rfNoiseFloor > -65) g.classList.add('warn');
+    else g.classList.add('online');
+  }
+
+  function pushHistory(id, d){
+    const h = history[id];
+    h.temp.push(d.temperature); if(h.temp.length > HISTORY_LEN) h.temp.shift();
+    h.hum.push(d.humidity); if(h.hum.length > HISTORY_LEN) h.hum.shift();
+    h.rf.push(d.rfNoiseFloor); if(h.rf.length > HISTORY_LEN) h.rf.shift();
+  }
+
+  // ---------- demo simulation (used only when the backend is unreachable) ----------
+  const demoState = {};
+  function seedDemo(){
+    DEMO_SEED.forEach(n => {
+      ensureMarker(n);
+      demoState[n.id] = {
+        baseTemp: 22 + Math.random()*10,
+        baseHum: 40 + Math.random()*30,
+        channels: new Array(CHANNELS).fill(0).map(()=>8+Math.random()*25)
+      };
+    });
+  }
+  function demoTick(){
+    const t = Date.now();
+    return DEMO_SEED.map(n => {
+      const s = demoState[n.id];
+      s.channels = s.channels.map(v => Math.max(3, Math.min(95, v + (Math.random()-0.5)*14)));
+      const avgOcc = s.channels.reduce((a,b)=>a+b,0)/CHANNELS;
+      return {
+        id: n.id,
+        temperature: s.baseTemp + Math.sin(t/45000 + n.lon)*1.8 + (Math.random()-0.5)*0.3,
+        humidity: s.baseHum + Math.cos(t/60000 + n.lat)*5 + (Math.random()-0.5)*0.6,
+        rfNoiseFloor: -95 + avgOcc*0.45 + (Math.random()-0.5)*1.5,
+        channels: s.channels,
+        online: true
+      };
+    });
+  }
+
+  function applyLocations(locations){
+    locations.forEach(d => {
+      if(!registry[d.id]) ensureMarker({ id:d.id, name:d.name||d.id, lat:d.lat, lon:d.lon });
+      liveData[d.id] = d;
+      pushHistory(d.id, d);
+      updateMarkerVisual(d.id);
+    });
+    const ids = locations.map(d=>d.id);
+    el('nodesOnline').textContent = `${locations.filter(d=>d.online!==false).length}/${locations.length}`;
+    renderNodeList();
+    renderDetail(null);
+  }
+
+  async function poll(){
+    try{
+      const res = await fetch('/locations', { cache:'no-store' });
+      if(!res.ok) throw new Error('bad status');
+      const data = await res.json();
+      backendOnline = true;
+      el('modeTag').textContent = 'mode: live network feed';
+      el('mqttState').textContent = 'connected';
+      el('mqttState').style.color = 'var(--signal)';
+      applyLocations(data);
+    }catch(err){
+      if(backendOnline === true && Object.keys(registry).length === 0) { /* first failure, fall through to seed */ }
+      backendOnline = false;
+      el('modeTag').textContent = 'mode: demo data (no backend — see setup instructions)';
+      el('mqttState').textContent = 'demo';
+      el('mqttState').style.color = 'var(--warn)';
+      if(Object.keys(registry).length === 0) seedDemo();
+      applyLocations(demoTick());
+    }
+    el('lastUpdate').textContent = new Date().toLocaleTimeString();
+  }
+
+  // ---------- add-location form ----------
+  const addForm = el('addForm');
+  const addLocBtn = el('addLocBtn');
+  addLocBtn.addEventListener('click', () => {
+    addForm.classList.toggle('open');
+    el('fMsg').textContent = '';
+  });
+  el('fCancel').addEventListener('click', () => addForm.classList.remove('open'));
+
+  mapSvg.addEventListener('click', (e) => {
+    const pt = mapSvg.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    const ctm = mapSvg.getScreenCTM();
+    if(!ctm) return;
+    const loc = pt.matrixTransform(ctm.inverse());
+    const geo = unproject(loc.x, loc.y);
+    el('fLat').value = geo.lat.toFixed(4);
+    el('fLon').value = geo.lon.toFixed(4);
+    addForm.classList.add('open');
+  });
+
+  el('fSubmit').addEventListener('click', async () => {
+    const id = el('fNodeId').value.trim();
+    const name = el('fName').value.trim();
+    const lat = parseFloat(el('fLat').value);
+    const lon = parseFloat(el('fLon').value);
+    const msg = el('fMsg');
+    if(!id || !name || isNaN(lat) || isNaN(lon)){
+      msg.textContent = 'fill in node ID, name, latitude and longitude'; msg.className = 'add-form-msg err';
+      return;
+    }
+    if(!backendOnline){
+      // no backend reachable — add it locally so it's at least visible in this session
+      ensureMarker({ id, name, lat, lon });
+      liveData[id] = { id, temperature:0, humidity:0, rfNoiseFloor:-95, channels:new Array(13).fill(5), online:false };
+      history[id] = { temp:[], hum:[], rf:[] };
+      renderNodeList(); renderDetail(id);
+      msg.textContent = 'added locally — connect a backend for this to sync to your teammates'; msg.className = 'add-form-msg ok';
+      return;
+    }
+    try{
+      msg.textContent = 'saving…'; msg.className = 'add-form-msg';
+      const res = await fetch('/register-node', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ id, name, lat, lon })
+      });
+      if(!res.ok) throw new Error(await res.text());
+      msg.textContent = 'added — visible to everyone on this dashboard'; msg.className = 'add-form-msg ok';
+      poll();
+    }catch(err){
+      msg.textContent = 'failed to save: ' + err.message; msg.className = 'add-form-msg err';
+    }
+  });
+
+  poll();
+  setInterval(poll, POLL_MS);
+})();
+</script>
+</body>
+</html>

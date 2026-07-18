@@ -1,0 +1,13 @@
+{
+  "name": "telemetry-network-aggregator",
+  "version": "1.0.0",
+  "description": "Central server that aggregates all team members' ESP32 telemetry nodes and serves the India map dashboard.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "mqtt": "^5.10.1"
+  }
+}
